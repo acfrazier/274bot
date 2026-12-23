@@ -54,6 +54,10 @@ pub enum PanelError {
     Render(#[source] dear_imgui_wgpu::RendererError),
     #[error("WGPU surface validation failed while acquiring the next frame")]
     SurfaceValidation,
+    #[error("WGPU surface configuration failed: {0}")]
+    SurfaceConfiguration(String),
+    #[error("WGPU device fault: {0}")]
+    GpuFault(String),
 }
 
 #[cfg(feature = "render-diagnostics")]
@@ -110,6 +114,8 @@ fn render_error_kind(error: &PanelError) -> &'static str {
         PanelError::FramePrepare(_) => "frame_prepare",
         PanelError::Render(_) => "render",
         PanelError::SurfaceValidation => "surface_validation",
+        PanelError::SurfaceConfiguration(_) => "surface_configuration",
+        PanelError::GpuFault(_) => "gpu_fault",
         _ => "render",
     }
 }

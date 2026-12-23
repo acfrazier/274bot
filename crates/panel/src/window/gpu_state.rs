@@ -1,7 +1,8 @@
 //! GPU bring-up: backend probing, adapter and device request, and the
 //! surface configuration derived from the adapter's capabilities.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use dear_imgui_rs as imgui;
 use dear_imgui_rs::ConfigFlags;
@@ -60,12 +61,70 @@ pub(super) fn first_surface(
     }
 }
 
+/// Non-panicking sink for wgpu uncaptured errors and device-lost callbacks.
+///
+/// Without an explicit handler, wgpu's default uncaptured error callback panics;
+/// on Windows session switches (Fast User Switching / RDP disconnect), a panic
+/// while a `SurfaceTexture` is live triggers a second panic during `Surface::drop`
+/// (`wgpu#8243`: `SwapchainAcquireSemaphore` still in use) and aborts the process.
+#[derive(Default)]
+pub(super) struct GpuFaultState {
+    device_lost: AtomicBool,
+    device_lost_message: StdMutex<Option<String>>,
+    uncaptured_error: StdMutex<Option<String>>,
+}
+
+impl GpuFaultState {
+    pub(super) fn record_uncaptured(&self, error: wgpu::Error) {
+        let message = error.to_string();
+        if let Ok(mut slot) = self.uncaptured_error.lock() {
+            if slot.is_none() {
+                *slot = Some(message);
+            }
+        }
+    }
+
+    pub(super) fn record_device_lost(&self, reason: wgpu::DeviceLostReason, message: String) {
+        if matches!(reason, wgpu::DeviceLostReason::Destroyed) {
+            return;
+        }
+        self.device_lost.store(true, Ordering::Release);
+        if let Ok(mut slot) = self.device_lost_message.lock() {
+            if slot.is_none() {
+                *slot = Some(if message.is_empty() {
+                    format!("{reason:?}")
+                } else {
+                    format!("{reason:?}: {message}")
+                });
+            }
+        }
+    }
+
+    pub(super) fn take_device_lost(&self) -> Option<String> {
+        if !self.device_lost.load(Ordering::Acquire) {
+            return None;
+        }
+        self.device_lost_message
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .or_else(|| Some("device lost".to_owned()))
+    }
+
+    pub(super) fn take_uncaptured(&self) -> Option<String> {
+        self.uncaptured_error
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+    }
+}
+
 /// Adapter and device for `surface` on one backend.
 pub(super) fn adapter_and_device(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'static>,
     override_preference: Option<wgpu::PowerPreference>,
-) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), PanelError> {
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue, Arc<GpuFaultState>), PanelError> {
     let request_options = panel_adapter_request_options(Some(surface), override_preference);
     let adapter = block_on(instance.request_adapter(&request_options))
         .map_err(PanelError::AdapterUnavailable)?;
@@ -78,7 +137,16 @@ pub(super) fn adapter_and_device(
     };
     let (device, queue) =
         block_on(adapter.request_device(&device_desc)).map_err(PanelError::DeviceRequest)?;
-    Ok((adapter, device, queue))
+    let faults = Arc::new(GpuFaultState::default());
+    let err_faults = Arc::clone(&faults);
+    device.on_uncaptured_error(Arc::new(move |error| {
+        err_faults.record_uncaptured(error);
+    }));
+    let lost_faults = Arc::clone(&faults);
+    device.set_device_lost_callback(move |reason, message| {
+        lost_faults.record_device_lost(reason, message);
+    });
+    Ok((adapter, device, queue, faults))
 }
 
 fn panel_power_preference(
@@ -119,7 +187,7 @@ pub(super) fn request_gpu(
     let mut attempt = (instance, surface);
     loop {
         let error = match adapter_and_device(&attempt.0, &attempt.1, override_preference) {
-            Ok((adapter, device, queue)) => {
+            Ok((adapter, device, queue, faults)) => {
                 let (instance, surface) = attempt;
                 return Ok(GpuParts {
                     instance,
@@ -127,6 +195,7 @@ pub(super) fn request_gpu(
                     adapter,
                     device,
                     queue,
+                    faults,
                 });
             }
             Err(error) => error,
@@ -173,7 +242,7 @@ pub(super) fn surface_configuration(
     surface: &wgpu::Surface<'static>,
     adapter: &wgpu::Adapter,
     cfg: &PanelConfig,
-) -> (wgpu::SurfaceConfiguration, bool) {
+) -> Result<(wgpu::SurfaceConfiguration, bool), PanelError> {
     let physical_size = window.inner_size();
     let caps = surface.get_capabilities(adapter);
     let preferred_srgb = [
@@ -184,7 +253,10 @@ pub(super) fn surface_configuration(
         .iter()
         .cloned()
         .find(|f| caps.formats.contains(f))
-        .unwrap_or(caps.formats[0]);
+        .or_else(|| caps.formats.first().copied())
+        .ok_or_else(|| {
+            PanelError::SurfaceConfiguration("surface reports no supported texture formats".into())
+        })?;
     let surface_copyable = adapter
         .get_texture_format_features(format)
         .allowed_usages
@@ -208,7 +280,7 @@ pub(super) fn surface_configuration(
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
     };
-    (surface_desc, surface_copyable)
+    Ok((surface_desc, surface_copyable))
 }
 
 pub(super) fn create_panel_imgui_context() -> imgui::Context {
@@ -317,4 +389,49 @@ pub(super) fn configure_io_flags(context: &mut imgui::Context, cfg: &PanelConfig
     io.set_config_flags(flags);
     io.set_config_dpi_scale_fonts(false);
     io.set_config_docking_always_tab_bar(false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GpuFaultState;
+
+    #[test]
+    fn destroyed_device_lost_is_ignored() {
+        let faults = GpuFaultState::default();
+        faults.record_device_lost(wgpu::DeviceLostReason::Destroyed, "shutdown".to_owned());
+        assert!(faults.take_device_lost().is_none());
+    }
+
+    #[test]
+    fn unexpected_device_lost_latches_and_drains_message() {
+        let faults = GpuFaultState::default();
+        faults.record_device_lost(
+            wgpu::DeviceLostReason::Unknown,
+            "DXGI_ERROR_DEVICE_REMOVED".to_owned(),
+        );
+        let first = faults.take_device_lost().expect("device lost should latch");
+        assert!(first.contains("DXGI_ERROR_DEVICE_REMOVED"), "{first}");
+        let second = faults
+            .take_device_lost()
+            .expect("device lost remains latched once set");
+        assert_eq!(second, "device lost");
+    }
+
+    #[test]
+    fn uncaptured_error_records_first_and_drains() {
+        let faults = GpuFaultState::default();
+        faults.record_uncaptured(wgpu::Error::Internal {
+            source: Box::new(std::io::Error::other("surface lost")),
+            description: "surface lost".to_owned(),
+        });
+        faults.record_uncaptured(wgpu::Error::Internal {
+            source: Box::new(std::io::Error::other("second")),
+            description: "second".to_owned(),
+        });
+        let captured = faults
+            .take_uncaptured()
+            .expect("uncaptured error should be recorded");
+        assert!(captured.contains("surface lost"), "{captured}");
+        assert!(faults.take_uncaptured().is_none());
+    }
 }

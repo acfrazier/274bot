@@ -24,7 +24,7 @@ use super::frame::{
 };
 use super::gpu_state::{
     finish_imgui_state, first_surface, note_adapter_identity, request_gpu, surface_configuration,
-    ImguiStateInit,
+    GpuFaultState, ImguiStateInit,
 };
 use super::shot_state::ShotState;
 #[cfg(feature = "render-test-hooks")]
@@ -109,12 +109,16 @@ pub(super) struct ImguiState {
 }
 
 pub(super) struct AppWindow {
-    /// Kept alive to ensure the surface outlives its instance on all backends.
-    _instance: wgpu::Instance,
+    /// Kept alive to ensure the surface outlives its instance on all backends,
+    /// and reused to recreate the surface in place when a session switch invalidates it.
+    instance: wgpu::Instance,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
+    faults: Arc<GpuFaultState>,
     pub(super) window: Arc<Window>,
     surface_desc: wgpu::SurfaceConfiguration,
+    surface_copyable: bool,
+    surface_needs_configure: bool,
     surface: wgpu::Surface<'static>,
     pub(super) imgui: ImguiState,
     clear_color: wgpu::Color,
@@ -151,6 +155,7 @@ pub(super) struct GpuParts {
     pub(super) adapter: wgpu::Adapter,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
+    pub(super) faults: Arc<GpuFaultState>,
 }
 
 /// Persistent offscreen target for backends whose surface textures cannot be `COPY_SRC`
@@ -259,16 +264,25 @@ impl AppWindow {
             adapter,
             device,
             queue,
+            faults,
         } = parts;
         note_adapter_identity(&adapter);
         let (surface_desc, surface_copyable) =
-            surface_configuration(&window, &surface, &adapter, cfg);
-        surface.configure(&device, &surface_desc);
-        let offscreen = if surface_copyable {
-            None
-        } else {
-            Some(make_offscreen(&device, &surface_desc))
-        };
+            surface_configuration(&window, &surface, &adapter, cfg)?;
+        let mut surface_needs_configure = true;
+        let mut offscreen = None;
+        if surface_desc.width > 0 && surface_desc.height > 0 {
+            surface.configure(&device, &surface_desc);
+            if let Some(msg) = faults.take_device_lost() {
+                return Err(PanelError::GpuFault(msg));
+            }
+            if faults.take_uncaptured().is_none() {
+                surface_needs_configure = false;
+                if !surface_copyable {
+                    offscreen = Some(make_offscreen(&device, &surface_desc));
+                }
+            }
+        }
         if let Some(cb) = lifecycle.on_gpu_init.as_mut() {
             cb(&window, &device, &queue, &surface_desc);
         }
@@ -283,11 +297,14 @@ impl AppWindow {
         #[cfg(feature = "memory-profile")]
         frontend_core::bench::mark_startup(frontend_core::bench::StartupMark::GpuReady);
         Ok(Self {
-            _instance: instance,
+            instance,
             device,
             queue,
+            faults,
             window,
             surface_desc,
+            surface_copyable,
+            surface_needs_configure,
             surface,
             imgui,
             clear_color: wgpu::Color {
@@ -315,15 +332,45 @@ impl AppWindow {
             .unwrap_or(60.0)
     }
 
-    pub(super) fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
-        if new_size.width > 0 && new_size.height > 0 {
-            self.surface_desc.width = new_size.width;
-            self.surface_desc.height = new_size.height;
+    fn configure_surface(&mut self, width: u32, height: u32) -> Result<bool, PanelError> {
+        if let Some(msg) = self.faults.take_device_lost() {
+            return Err(PanelError::GpuFault(msg));
+        }
+        if width == 0 || height == 0 {
+            self.surface_needs_configure = true;
+            return Ok(false);
+        }
+        self.surface_desc.width = width;
+        self.surface_desc.height = height;
+        let _ = self.faults.take_uncaptured();
+        self.surface.configure(&self.device, &self.surface_desc);
+        if let Some(msg) = self.faults.take_device_lost() {
+            return Err(PanelError::GpuFault(msg));
+        }
+        if self.faults.take_uncaptured().is_some() {
+            let Ok(fresh_surface) = self.instance.create_surface(Arc::clone(&self.window)) else {
+                self.surface_needs_configure = true;
+                return Ok(false);
+            };
+            self.surface = fresh_surface;
             self.surface.configure(&self.device, &self.surface_desc);
-            if self.offscreen.is_some() {
-                self.offscreen = Some(make_offscreen(&self.device, &self.surface_desc));
+            if let Some(msg) = self.faults.take_device_lost() {
+                return Err(PanelError::GpuFault(msg));
+            }
+            if self.faults.take_uncaptured().is_some() {
+                self.surface_needs_configure = true;
+                return Ok(false);
             }
         }
+        self.surface_needs_configure = false;
+        if !self.surface_copyable {
+            self.offscreen = Some(make_offscreen(&self.device, &self.surface_desc));
+        }
+        Ok(true)
+    }
+
+    pub(super) fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+        let _ = self.configure_surface(new_size.width, new_size.height);
     }
 
     pub(super) fn render<F>(
@@ -336,6 +383,13 @@ impl AppWindow {
     where
         F: FnMut(&imgui::Ui, &mut Gpu) -> bool,
     {
+        if let Some(msg) = self.faults.take_device_lost() {
+            return Err(PanelError::GpuFault(msg));
+        }
+        let inner = self.window.inner_size();
+        if self.surface_needs_configure && inner.width > 0 && inner.height > 0 {
+            let _ = self.configure_surface(inner.width, inner.height)?;
+        }
         let _profile_frame = client_adapter::profiling::UI_FRAME.start();
         #[cfg(feature = "memory-profile")]
         let memory_profile_frame = frontend_core::bench::PanelFrameTimer::start();
@@ -362,23 +416,28 @@ impl AppWindow {
             reconcile_pending_frame(renderer, frame)?;
             return Ok(true);
         }
+        if inner.width == 0 || inner.height == 0 || self.surface_needs_configure {
+            self.last_frame_presented = false;
+            reconcile_pending_frame(&mut self.imgui.renderer, frame)?;
+            submit_queued_uploads(&self.queue);
+            return Ok(false);
+        }
         let next_paint_sequence = self.paint_sequence.checked_add(1);
         let surface_frame = self.surface.get_current_texture();
-        handle_surface_state(
-            &self.surface,
-            &self.device,
-            &self.surface_desc,
-            &surface_frame,
-            shots,
-        );
-        let Some(acquired) = acquired_surface_frame(&surface_frame)? else {
+        let acquired_kind = acquired_surface_frame(&surface_frame)?;
+        let Some(acquired) = acquired_kind else {
+            let need_reconfigure = surface_frame_needs_reconfigure(&surface_frame, shots);
+            drop(surface_frame);
             self.last_frame_presented = false;
-            reconcile_pending_frame(renderer, frame)?;
+            reconcile_pending_frame(&mut self.imgui.renderer, frame)?;
             submit_queued_uploads(&self.queue);
+            if need_reconfigure {
+                let _ = self.configure_surface(inner.width, inner.height)?;
+            }
             return Ok(false);
         };
         let submission = submit_acquired_frame(
-            renderer,
+            &mut self.imgui.renderer,
             frame,
             GpuFrame {
                 device: &self.device,
@@ -398,11 +457,12 @@ impl AppWindow {
             submission,
             surface_frame,
             next_paint_sequence,
+            inner,
             #[cfg(feature = "memory-profile")]
             memory_profile_frame,
             #[cfg(feature = "render-diagnostics")]
             diagnostics,
-        );
+        )?;
         Ok(exit_requested)
     }
 
@@ -411,10 +471,11 @@ impl AppWindow {
         submission: FrameSubmission,
         surface_frame: wgpu::CurrentSurfaceTexture,
         next_paint_sequence: Option<u64>,
+        inner: winit::dpi::PhysicalSize<u32>,
         #[cfg(feature = "memory-profile")]
         memory_profile_frame: frontend_core::bench::PanelFrameTimer,
         #[cfg(feature = "render-diagnostics")] diagnostics: &mut WindowDiagnostics,
-    ) {
+    ) -> Result<(), PanelError> {
         let submitted = !matches!(&submission, &FrameSubmission::Skipped);
         let reconfigure = matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
         let presented = present_surface_frame(surface_frame);
@@ -431,9 +492,18 @@ impl AppWindow {
             #[cfg(feature = "render-diagnostics")]
             diagnostics,
         );
-        if reconfigure {
-            self.surface.configure(&self.device, &self.surface_desc);
+        if let Some(msg) = self.faults.take_device_lost() {
+            return Err(PanelError::GpuFault(msg));
         }
+        if reconfigure {
+            let _ = self.configure_surface(inner.width, inner.height)?;
+        } else if let Some(msg) = self.faults.take_uncaptured() {
+            if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
+                eprintln!("[panel] wgpu uncaptured error during frame: {msg}");
+            }
+            self.surface_needs_configure = true;
+        }
+        Ok(())
     }
 }
 
@@ -500,26 +570,24 @@ fn build_dockspace_window(
         .build()
 }
 
-fn handle_surface_state(
-    surface: &wgpu::Surface<'static>,
-    device: &wgpu::Device,
-    surface_desc: &wgpu::SurfaceConfiguration,
+fn surface_frame_needs_reconfigure(
     surface_frame: &wgpu::CurrentSurfaceTexture,
     shots: &Mutex<ShotState>,
-) {
+) -> bool {
     match surface_frame {
         wgpu::CurrentSurfaceTexture::Lost => {
             report_deferred_readback(shots, "lost");
-            surface.configure(device, surface_desc);
+            true
         }
         wgpu::CurrentSurfaceTexture::Outdated => {
             report_deferred_readback(shots, "outdated");
-            surface.configure(device, surface_desc);
+            true
         }
         wgpu::CurrentSurfaceTexture::Timeout => {
             report_deferred_readback(shots, "timeout");
+            false
         }
-        _ => {}
+        _ => false,
     }
 }
 

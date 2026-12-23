@@ -29,6 +29,10 @@ use super::shot_state::ShotState;
 #[cfg(feature = "render-diagnostics")]
 use super::window_diagnostics::WindowDiagnostics;
 
+const RECOVERY_INITIAL_BACKOFF: Duration = Duration::from_millis(250);
+const RECOVERY_MAX_BACKOFF: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy)]
 pub(super) struct RecreateWindowState {
     focused: bool,
     visible: bool,
@@ -124,6 +128,10 @@ where
     interaction_until: Option<Instant>,
     fifo_guard: FifoSpinGuard,
     occluded: bool,
+    has_initialized_gpu: bool,
+    recovery_retry_at: Option<Instant>,
+    recovery_backoff: Duration,
+    recovery_previous: Option<RecreateWindowState>,
     #[cfg(feature = "render-diagnostics")]
     diagnostics: WindowDiagnostics,
     /// Why the loop stopped without a window (creation or rebuild failed);
@@ -155,6 +163,10 @@ where
             interaction_until: Some(now + INTERACTION_SETTLE),
             fifo_guard: FifoSpinGuard::default(),
             occluded: false,
+            has_initialized_gpu: false,
+            recovery_retry_at: None,
+            recovery_backoff: RECOVERY_INITIAL_BACKOFF,
+            recovery_previous: None,
             #[cfg(feature = "render-diagnostics")]
             diagnostics: WindowDiagnostics::new(),
             failure: None,
@@ -188,17 +200,37 @@ where
         #[cfg(not(feature = "render-diagnostics"))]
         let start = AppWindow::start(event_loop, &self.cfg, previous);
         match start {
-            Ok(pending) => self.pending = Some(pending),
-            Err(e) => {
-                #[cfg(feature = "render-diagnostics")]
-                {
-                    self.diagnostics.error(error_kind(&e));
-                    self.diagnostics.close("window_start_failed");
-                }
-                self.failure = Some(e);
-                event_loop.exit();
+            Ok(pending) => {
+                self.pending = Some(pending);
+                self.recovery_retry_at = None;
             }
+            Err(e) => self.handle_gpu_bringup_error(event_loop, e, "window_start_failed"),
         }
+    }
+
+    fn handle_gpu_bringup_error(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        error: PanelError,
+        _close_reason: &'static str,
+    ) {
+        if self.has_initialized_gpu {
+            let delay = self.recovery_backoff;
+            self.recovery_backoff = (delay * 2).min(RECOVERY_MAX_BACKOFF);
+            self.recovery_retry_at = Some(Instant::now() + delay);
+            eprintln!(
+                "GPU recovery deferred ({error}); retrying in {} ms",
+                delay.as_millis()
+            );
+            return;
+        }
+        #[cfg(feature = "render-diagnostics")]
+        {
+            self.diagnostics.error(error_kind(&error));
+            self.diagnostics.close(_close_reason);
+        }
+        self.failure = Some(error);
+        event_loop.exit();
     }
 
     /// Finish a pending bring-up once the worker answers. Returns whether
@@ -220,19 +252,15 @@ where
         };
         match result {
             Ok(window) => {
+                self.has_initialized_gpu = true;
+                self.recovery_retry_at = None;
+                self.recovery_backoff = RECOVERY_INITIAL_BACKOFF;
+                self.recovery_previous = None;
                 self.fifo_guard.reset();
                 window.window.request_redraw();
                 self.window = Some(window);
             }
-            Err(e) => {
-                #[cfg(feature = "render-diagnostics")]
-                {
-                    self.diagnostics.error(error_kind(&e));
-                    self.diagnostics.close("gpu_initialization_failed");
-                }
-                self.failure = Some(e);
-                event_loop.exit();
-            }
+            Err(e) => self.handle_gpu_bringup_error(event_loop, e, "gpu_initialization_failed"),
         }
         false
     }
@@ -295,6 +323,21 @@ where
         if self.poll_gpu(event_loop) {
             event_loop.set_control_flow(ControlFlow::WaitUntil(pump_now + GPU_INIT_POLL));
             return;
+        }
+        if let Some(retry_at) = self.recovery_retry_at {
+            if pump_now >= retry_at {
+                self.recovery_retry_at = None;
+                let previous = self.recovery_previous;
+                self.start_gpu(event_loop, previous);
+                if self.pending.is_some() {
+                    event_loop.set_control_flow(ControlFlow::WaitUntil(pump_now + GPU_INIT_POLL));
+                    return;
+                }
+            }
+            if let Some(next_retry) = self.recovery_retry_at {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(next_retry));
+                return;
+            }
         }
         let readback_pending = self.pump_capture_state();
         let (capture_queued, ui_due, ui_pacing) = self.shot_pacing_state();
@@ -396,6 +439,7 @@ where
         self.drop_window();
         #[cfg(feature = "render-diagnostics")]
         self.diagnostics.close("render_error");
+        self.recovery_previous = previous;
         self.start_gpu(event_loop, previous);
     }
 

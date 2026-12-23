@@ -567,5 +567,6 @@ fn panel_gpu_shutdown(
         state.paint.release_canvas(gpu);
         state.walk_map.release(Some(gpu));
         state.last_upload = None;
+        state.os_window = None;
     }
 }
