@@ -386,6 +386,8 @@ fn start_use(step: &QuestStep) -> StepExec {
         pre_use_count: None,
         pre_target_count: None,
         uses_done: 0,
+        last_npc_index: None,
+        unreachable_npcs: Vec::new(),
         emit: PendingEmit::new(),
     })
 }

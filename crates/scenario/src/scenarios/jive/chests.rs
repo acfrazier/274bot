@@ -13,7 +13,7 @@ pub(crate) fn jive_chests_scenario() -> Scenario {
     let bank = FALADOR_WEST_BANK;
     let mut cmds = stat_cmds(&[("magic", 55)]);
     for cmd in [
-        "givebank crystal_key 14",
+        "givebank crystal_key 21",
         "givebank lawrune 50",
         "givebank airrune 150",
         "givebank waterrune 50",
@@ -26,7 +26,7 @@ pub(crate) fn jive_chests_scenario() -> Scenario {
     cmds.push(tele_args(bank.level, bank.x, bank.z));
     let mut steps = script_live_seed_steps();
     steps.push(jive_seed(
-        "seed Magic 55, fourteen banked crystal keys and teleport runes, stand at Falador West",
+        "seed Magic 55, twenty-one banked crystal keys and teleport runes, stand at Falador West",
         cmds,
         Proof::ArrivedNear {
             x: bank.x,
@@ -57,10 +57,10 @@ pub(crate) fn jive_chests_scenario() -> Scenario {
         },
     ));
     steps.push(tanner_open_seed_bank(
-        "open and acknowledge the fourteen-key seed bank",
+        "open and acknowledge the twenty-one-key seed bank",
         Proof::BankItem {
             name: "Crystal key",
-            count: 14,
+            count: 21,
         },
     ));
     steps.push(bank_fletcher_watch(

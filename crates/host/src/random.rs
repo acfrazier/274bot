@@ -153,18 +153,11 @@ const MAX_CONTINUES: u32 = 25;
 const MAX_LAMP_WAIT: u32 = 8;
 
 /// Lamp: Rub attempts per episode (the first plus bounded re-Rubs). A Rub
-/// built from a snapshot that a resolving script burial invalidates hits a
-/// stale slot and the server opens no IF. The lamp is paused between Rubs
-/// (the script runs and settles the pack), so re-resolving and re-Rubbing
-/// recovers a transient miss. Confirm is never replayed.
+/// sent while a script's in-flight `p_delay` (e.g. bone burial) is still
+/// active on the server opens no IF. Re-Rubbing while keeping the script
+/// held lets the in-flight delay expire cleanly without letting the script
+/// re-arm another delay. Confirm is never replayed.
 const MAX_LAMP_RUBS: u32 = 3;
-
-/// Lamp: fresh ticks the guardian leaves a lamp alone after a Rub whose
-/// skill IF never opened, before it Rubs again. The `opheld1` handler opens
-/// the IF on the Rub's own server tick, so an unopened IF means the Rub
-/// missed (a resolving script burial moved the lamp's pack slot). The pause
-/// lets the script finish settling the pack; Confirm is never replayed.
-const LAMP_RETRY_COOLDOWN: u32 = 20;
 
 /// Lamp: fresh ticks the guardian leaves a lamp alone once a whole episode
 /// of [`MAX_LAMP_RUBS`] Rubs missed (one minute of 600 ms game ticks). A

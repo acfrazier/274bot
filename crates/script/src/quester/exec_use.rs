@@ -40,6 +40,8 @@ pub struct UseExec {
     pub pre_use_count: Option<i32>,
     pub pre_target_count: Option<i32>,
     pub uses_done: u32,
+    pub last_npc_index: Option<i32>,
+    pub unreachable_npcs: Vec<i32>,
     pub(super) emit: PendingEmit,
 }
 
@@ -138,6 +140,13 @@ impl UseExec {
             return Ok(None);
         };
         if self.target_kind != TargetKind::Item && saw_cant_reach(cx, self.accepted_chat_seq) {
+            if self.target_kind == TargetKind::Npc {
+                if let Some(index) = self.last_npc_index.take() {
+                    if !self.unreachable_npcs.contains(&index) {
+                        self.unreachable_npcs.push(index);
+                    }
+                }
+            }
             self.reset_for_reapproach();
             self.bump_retry("use target unreachable")?;
             return Ok(Some(idle()));
@@ -269,6 +278,10 @@ impl UseExec {
         } else {
             None
         };
+        self.last_npc_index = match &req {
+            crate::interact::InteractReq::UseOn { kind, index, .. } if kind == "npc" => *index,
+            _ => None,
+        };
         self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
         Ok(idle())
@@ -310,6 +323,10 @@ impl UseExec {
             }
         };
         if continue_repeat {
+            if !matches!(self.repeat, None | Some(1)) {
+                self.retries = 0;
+                self.unreachable_npcs.clear();
+            }
             self.accepted_tick = None;
             self.arrived_tick = None;
             return idle();

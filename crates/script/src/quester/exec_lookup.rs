@@ -58,6 +58,17 @@ pub(super) fn find_npc<'a>(
     id: Option<i32>,
     anchor: Option<WorldTile>,
 ) -> Option<&'a NpcView> {
+    find_npc_excluding(snapshot, selected, name, id, anchor, &[])
+}
+
+pub(super) fn find_npc_excluding<'a>(
+    snapshot: &'a SnapshotView<'_>,
+    selected: Option<&SelectedGameData>,
+    name: &str,
+    id: Option<i32>,
+    anchor: Option<WorldTile>,
+    exclude_indices: &[i32],
+) -> Option<&'a NpcView> {
     let npcs = snapshot.npcs()?.value;
     let origin = match anchor {
         Some(tile) => Some(tile),
@@ -65,16 +76,23 @@ pub(super) fn find_npc<'a>(
     };
     let alias_id = id.or_else(|| resolve_npc_config_id(selected, name));
     let mut best: Option<(&NpcView, i32)> = None;
+    let mut fallback: Option<(&NpcView, i32)> = None;
     for npc in npcs {
         if !npc_matches(npc, name, id, alias_id) {
             continue;
         }
         let dist = origin.map_or(0, |o| loc_dist(npc.tile, o));
+        if exclude_indices.contains(&(npc.index as i32)) {
+            if fallback.is_none_or(|(_, prev)| dist < prev) {
+                fallback = Some((npc, dist));
+            }
+            continue;
+        }
         if best.is_none_or(|(_, prev)| dist < prev) {
             best = Some((npc, dist));
         }
     }
-    best.map(|(n, _)| n)
+    best.or(fallback).map(|(n, _)| n)
 }
 
 fn npc_matches(npc: &NpcView, name: &str, explicit_id: Option<i32>, alias_id: Option<i32>) -> bool {
@@ -380,12 +398,13 @@ fn build_use_on_npc(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let npc = find_npc(
+    let npc = find_npc_excluding(
         snapshot,
         Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
         exec.tile,
+        &exec.unreachable_npcs,
     )?;
     Some(InteractReq::UseOn {
         name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),

@@ -173,6 +173,8 @@ fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
         pre_use_count: Some(1),
         pre_target_count: None,
         uses_done: 1,
+        last_npc_index: None,
+        unreachable_npcs: Vec::new(),
         emit: PendingEmit::new(),
     };
     assert_eq!(
@@ -413,4 +415,130 @@ fn unrelated_chat_does_not_restart_the_closed_dialogue_timer() {
     }
     let finished = outcomes.iter().position(|o| *o == DialoguePoll::Done);
     assert_eq!(finished, Some(8), "{outcomes:?}");
+}
+
+#[test]
+fn use_exec_skips_unreachable_npc_and_resets_retries_on_repeat_progress() {
+    let Ok(selected) = api::game_data::for_revision(ClientRevision::R289) else {
+        return;
+    };
+    let shears_id = super::schema::resolve_item_id(&selected, "shears").expect("shears id");
+    let mut snap = GameSnapshot::default();
+    snap.seed_ingame(2);
+    snap.seed_tile(WorldTile {
+        x: 3196,
+        z: 3267,
+        level: 0,
+    });
+    let sheep = |index: usize, x: i32, z: i32| api::snapshot::NpcView {
+        index,
+        r#type: Some(43),
+        name: Some("Sheep".to_owned()),
+        actions: vec![Some("Shear".to_owned())],
+        tile: WorldTile { x, z, level: 0 },
+        distance: 1,
+        animation: -1,
+        animation_frame: 0,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 0,
+        total_health: 0,
+        face_entity: -1,
+        target: None,
+        moving: false,
+        running: false,
+        in_combat: false,
+        level: 0,
+        size: 1,
+        network: WorldTile { x, z, level: 0 },
+        x: 0,
+        z: 0,
+        yaw: 0,
+    };
+    snap.seed_npcs(vec![sheep(7, 3197, 3267), sheep(11, 3199, 3267)]);
+    snap.seed_inventory(
+        vec![ItemView {
+            def: ItemDefView {
+                id: shears_id,
+                name: Some("Shears".to_owned()),
+                stackable: false,
+                members: false,
+                base_value: 1,
+                noted: false,
+                certificate_link: -1,
+                certificate_template: -1,
+            },
+            container: ItemContainer::Inventory,
+            action_family: ItemActionFamily::Held,
+            slot: 0,
+            count: 1,
+            actions: vec![],
+            component_id: 3214,
+        }],
+        28,
+    );
+    let view = snap_view(&snap);
+
+    let first =
+        super::exec_lookup::find_npc_excluding(&view, Some(&selected), "Sheep", None, None, &[])
+            .expect("nearest sheep");
+    assert_eq!(first.index, 7);
+
+    let second =
+        super::exec_lookup::find_npc_excluding(&view, Some(&selected), "Sheep", None, None, &[7])
+            .expect("reachable sheep");
+    assert_eq!(second.index, 11);
+
+    let fallback = super::exec_lookup::find_npc_excluding(
+        &view,
+        Some(&selected),
+        "Sheep",
+        None,
+        None,
+        &[7, 11],
+    )
+    .expect("fallback sheep");
+    assert_eq!(fallback.index, 7);
+
+    let mut exec = UseExec {
+        item: "shears".to_owned(),
+        target_kind: TargetKind::Npc,
+        target: Some("Sheep".to_owned()),
+        target_id: None,
+        tile: None,
+        radius: 1,
+        approach: ApproachState {
+            approached: true,
+            ..ApproachState::default()
+        },
+        dialogue: None,
+        choices: Vec::new(),
+        accepted_tick: Some(10),
+        accepted_chat_seq: 0,
+        last_tile: None,
+        arrived_tick: Some(10),
+        retries: 5,
+        repeat: Some(0),
+        skip_if_missing: false,
+        has_skip_if: true,
+        pre_use_count: Some(1),
+        pre_target_count: None,
+        uses_done: 1,
+        last_npc_index: Some(11),
+        unreachable_npcs: vec![7],
+        emit: PendingEmit::new(),
+    };
+    assert_eq!(
+        exec.after_use_cycle_for_test(&selected, &view),
+        StepPoll::Working {
+            in_combat: false,
+            neural: false,
+        }
+    );
+    assert_eq!(exec.retries, 0);
+    assert!(exec.unreachable_npcs.is_empty());
 }

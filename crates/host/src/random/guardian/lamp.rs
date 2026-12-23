@@ -121,9 +121,11 @@ impl Guardian {
     }
 
     /// Waiting for the skill IF to open after the Rub. After
-    /// [`MAX_LAMP_WAIT`] ticks the Rub may have hit a stale slot: pause, then
-    /// re-Rub from a fresh snapshot. After [`MAX_LAMP_RUBS`] misses the
-    /// episode pauses for [`LAMP_STALL_COOLDOWN`]. Confirm is never replayed.
+    /// [`MAX_LAMP_WAIT`] ticks the Rub may have raced an in-flight script
+    /// `p_delay` or stale slot: keep the script held and re-Rub from a fresh
+    /// snapshot so the script cannot re-arm another delay between attempts.
+    /// After [`MAX_LAMP_RUBS`] misses the episode pauses for
+    /// [`LAMP_STALL_COOLDOWN`]. Confirm is never replayed.
     fn wait_for_skill_if(&mut self, _settings: &ProfileSettings) {
         self.lamp_flow_mut().wait += 1;
         if self.lamp_flow().wait <= MAX_LAMP_WAIT {
@@ -133,11 +135,13 @@ impl Guardian {
             api::host_log!(
                 Category::RandomEvent,
                 Level::Info,
-                "lamp: the skill interface never opened; re-rubbing (rub {} of {})",
+                "lamp: the skill interface never opened; re-rubbing while holding (rub {} of {})",
                 self.lamp.rubs + 1,
                 MAX_LAMP_RUBS,
             );
-            self.pause_lamp(LAMP_RETRY_COOLDOWN);
+            let flow = self.lamp_flow_mut();
+            flow.rubbed = false;
+            flow.wait = 0;
             return;
         }
         api::host_log!(
@@ -310,3 +314,7 @@ impl Guardian {
         self.end_solver();
     }
 }
+
+#[cfg(test)]
+#[path = "lamp_tests.rs"]
+mod tests;
