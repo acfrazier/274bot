@@ -10,6 +10,7 @@
 
 mod bindings;
 mod canvas;
+pub mod l2;
 pub mod manifest;
 mod prelude;
 mod runtime;
