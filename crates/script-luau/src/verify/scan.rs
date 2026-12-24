@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-pub(crate) fn extract_luau_code(raw: &str) -> String {
+use super::VerifyReceipt;
+
+/// Extracts Luau source from an optional Markdown fenced code block.
+pub fn extract_luau_code(raw: &str) -> String {
     let trimmed = raw.trim();
     let Some(fence_pos) = trimmed.find("```") else {
         return trimmed.to_owned();
@@ -120,17 +123,15 @@ fn skip_line_comment(bytes: &[u8], mut i: usize) -> usize {
     i
 }
 
-fn skip_quoted_string(bytes: &[u8], mut i: usize, quote: u8) -> usize {
+fn skip_quoted(bytes: &[u8], mut i: usize, quote: u8) -> usize {
     i += 1;
     while i < bytes.len() {
         if bytes[i] == b'\\' && i + 1 < bytes.len() {
             i += 2;
-            continue;
-        }
-        let done = bytes[i] == quote;
-        i += 1;
-        if done {
-            break;
+        } else if bytes[i] == quote {
+            return i + 1;
+        } else {
+            i += 1;
         }
     }
     i
@@ -141,88 +142,92 @@ fn strip_comments_and_strings(code: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
-            i = skip_line_comment(bytes, i);
+        if bytes[i] == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+            i = skip_line_comment(bytes, i + 2);
             out.push(b' ');
-        } else if b == b'"' || b == b'\'' {
-            i = skip_quoted_string(bytes, i, b);
+        } else if bytes[i] == b'"' || bytes[i] == b'\'' {
+            i = skip_quoted(bytes, i, bytes[i]);
             out.push(b' ');
         } else {
-            out.push(if b.is_ascii() { b } else { b' ' });
+            out.push(bytes[i]);
             i += 1;
         }
     }
-    String::from_utf8(out).unwrap_or_default()
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-fn count_true(receipts: &[Value], key: &str) -> usize {
-    receipts
-        .iter()
-        .filter(|r| r.get(key).and_then(Value::as_bool) == Some(true))
-        .count()
+#[derive(Default)]
+struct SummaryCounts {
+    t1: usize,
+    t2: usize,
+    t3: usize,
+    t4_static: usize,
+    t4_behavior: usize,
+    t4_pass: usize,
+    hallucinated_scripts: usize,
 }
 
-fn tally_receipt(
-    r: &Value,
-    api_counts: &mut BTreeMap<String, usize>,
-    by_domain: &mut BTreeMap<String, (usize, usize)>,
-    hallucinated_total: &mut usize,
-) {
-    let dom = r
-        .get("domain")
-        .and_then(Value::as_str)
-        .unwrap_or("untagged")
-        .to_owned();
-    let entry = by_domain.entry(dom).or_insert((0, 0));
-    entry.0 += 1;
-    if r.get("tier4_pass").and_then(Value::as_bool) == Some(true) {
-        entry.1 += 1;
-    }
-    if let Some(arr) = r.get("used_apis").and_then(Value::as_array) {
-        for name in arr.iter().filter_map(Value::as_str) {
-            *api_counts.entry(name.to_owned()).or_insert(0) += 1;
-        }
-    }
-    if r.get("hallucinated_apis")
-        .and_then(Value::as_array)
-        .is_some_and(|arr| !arr.is_empty())
-    {
-        *hallucinated_total += 1;
-    }
-}
-
-pub(crate) fn build_summary(receipts: &[Value], valid_members: &BTreeSet<String>) -> Value {
+/// Aggregates four-tier pass rates and API coverage across verification receipts.
+pub fn build_summary(receipts: &[VerifyReceipt], valid_members: &BTreeSet<String>) -> Value {
+    let mut counts = SummaryCounts::default();
     let mut api_counts: BTreeMap<String, usize> =
         valid_members.iter().map(|m| (m.clone(), 0)).collect();
     let mut by_domain: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    let mut hallucinated_total = 0usize;
-    for r in receipts {
-        tally_receipt(r, &mut api_counts, &mut by_domain, &mut hallucinated_total);
+
+    for receipt in receipts {
+        accumulate_receipt(receipt, &mut counts, &mut api_counts, &mut by_domain);
     }
-    let covered = api_counts.values().filter(|&&c| c > 0).count();
+
     let uncovered: Vec<String> = api_counts
         .iter()
-        .filter(|(_, &c)| c == 0)
+        .filter(|&(_, &v)| v == 0)
         .map(|(k, _)| k.clone())
         .collect();
+    let covered = api_counts.len() - uncovered.len();
     let domain_summary: BTreeMap<String, Value> = by_domain
         .into_iter()
-        .map(|(k, (n, pass))| (k, json!({ "total": n, "tier4_pass": pass })))
+        .map(|(dom, (tot, pass))| (dom, json!({ "total": tot, "tier4_pass": pass })))
         .collect();
+
     json!({
         "total": receipts.len(),
-        "tier1_manifest_pass": count_true(receipts, "tier1_manifest_ok"),
-        "tier2_compile_pass": count_true(receipts, "tier2_compile_ok"),
-        "tier3_exec_pass": count_true(receipts, "tier3_exec_ok"),
-        "tier4_api_static_pass": count_true(receipts, "tier4_api_static_ok"),
-        "tier4_behavior_pass": count_true(receipts, "tier4_behavior_ok"),
-        "tier4_full_pass": count_true(receipts, "tier4_pass"),
-        "scripts_with_hallucinated_apis": hallucinated_total,
+        "tier1_manifest_pass": counts.t1,
+        "tier2_compile_pass": counts.t2,
+        "tier3_exec_pass": counts.t3,
+        "tier4_api_static_pass": counts.t4_static,
+        "tier4_behavior_pass": counts.t4_behavior,
+        "tier4_full_pass": counts.t4_pass,
+        "scripts_with_hallucinated_apis": counts.hallucinated_scripts,
         "api_members_total": valid_members.len(),
         "api_members_covered": covered,
         "api_members_uncovered": uncovered,
         "api_member_counts": api_counts,
         "by_domain": domain_summary,
     })
+}
+
+fn accumulate_receipt(
+    receipt: &VerifyReceipt,
+    counts: &mut SummaryCounts,
+    api_counts: &mut BTreeMap<String, usize>,
+    by_domain: &mut BTreeMap<String, (usize, usize)>,
+) {
+    counts.t1 += usize::from(receipt.tier1_manifest_ok);
+    counts.t2 += usize::from(receipt.tier2_compile_ok);
+    counts.t3 += usize::from(receipt.tier3_exec_ok);
+    counts.t4_static += usize::from(receipt.tier4_api_static_ok);
+    counts.t4_behavior += usize::from(receipt.tier4_behavior_ok);
+    counts.t4_pass += usize::from(receipt.tier4_pass);
+    counts.hallucinated_scripts += usize::from(!receipt.hallucinated_apis.is_empty());
+
+    let dom = receipt.domain.as_deref().unwrap_or("untagged").to_owned();
+    let entry = by_domain.entry(dom).or_insert((0, 0));
+    entry.0 += 1;
+    entry.1 += usize::from(receipt.tier4_pass);
+
+    for api in &receipt.used_apis {
+        if let Some(slot) = api_counts.get_mut(api) {
+            *slot += 1;
+        }
+    }
 }

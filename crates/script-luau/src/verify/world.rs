@@ -6,7 +6,10 @@ use script::native::snapshot_source::{
 use script::native::WalkCancelReason;
 use script::team::{MemberState, MemberView, SignalValue, SignalView, TeamSnapshot};
 
+use super::VerifyWorldMode;
+
 pub(crate) struct SyntheticWorld {
+    mode: VerifyWorldMode,
     stats: Vec<StatInput<'static>>,
     inv: Vec<ItemRowInput<'static>>,
     equipment: Vec<ItemRowInput<'static>>,
@@ -21,8 +24,9 @@ pub(crate) struct SyntheticWorld {
 }
 
 impl SyntheticWorld {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn build_world(mode: VerifyWorldMode) -> Self {
         Self {
+            mode,
             stats: default_stats(),
             inv: default_inventory(),
             equipment: default_equipment(),
@@ -40,7 +44,7 @@ impl SyntheticWorld {
         }
     }
 
-    pub(crate) fn snapshot(&self, tick: u64) -> SnapshotInput<'_> {
+    pub(crate) fn synthetic_snapshot(&self, tick: u64) -> SnapshotInput<'_> {
         SnapshotInput {
             tick,
             here: Some(TileInput {
@@ -120,7 +124,11 @@ impl SyntheticWorld {
         }
     }
 
-    pub(crate) fn native_facts(&self) -> NativeFactsInput<'_> {
+    pub(crate) fn synthetic_facts(&self) -> NativeFactsInput<'_> {
+        let (route_ok, route_reason) = match self.mode {
+            VerifyWorldMode::Nominal => (true, None),
+            VerifyWorldMode::NavWedge => (false, Some("blocked_door")),
+        };
         NativeFactsInput {
             stats_ready: true,
             inv_ready: true,
@@ -137,8 +145,8 @@ impl SyntheticWorld {
                     seq: 1,
                     generation: 1,
                     request_id: 0,
-                    ok: true,
-                    reason: None,
+                    ok: route_ok,
+                    reason: route_reason,
                     bank_planned: false,
                     ticks: 14.0,
                     terminal: Some(TileInput {

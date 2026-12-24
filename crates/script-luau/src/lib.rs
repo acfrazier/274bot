@@ -20,6 +20,7 @@ mod scenario;
     reason = "the Luau single-step FFI is isolated in this module"
 )]
 mod single_step;
+pub mod verify;
 
 pub use bindings::{api_members, ApiMember, Kind};
 pub use manifest::{read_manifest, LuauManifest, ManifestError, ManifestReason};
