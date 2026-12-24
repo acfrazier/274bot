@@ -31,7 +31,6 @@ inventory.useOn -> Host::interact
 inventory.useOnLoc -> Host::interact
 loc.interact -> Host::interact
 log -> Host::log
-puzzle.move -> Host::interact
 questProgress -> Host::quest_progress
 route.inspect -> Host::interact
 settings.bool -> Host::setting
@@ -100,7 +99,6 @@ script::interact::InteractReq::Obj <- obj_request
 script::interact::InteractReq::OpenBooth <- open_booth_request
 script::interact::InteractReq::OpenStand <- open_stand_request
 script::interact::InteractReq::Player <- player_request
-script::interact::InteractReq::PuzzleMove <- puzzle_move_request
 script::interact::InteractReq::SetNoteMode <- set_note_mode_request
 script::interact::InteractReq::Team <- team_join_plan
 script::interact::InteractReq::Team <- team_lead_request

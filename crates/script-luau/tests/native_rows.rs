@@ -36,7 +36,6 @@ const PROMOTION_OPS: &[&str] = &[
     "inspect-route",
     "open-booth",
     "open-stand",
-    "puzzle-move",
     "set-note-mode",
     "walk",
     "walk-near",

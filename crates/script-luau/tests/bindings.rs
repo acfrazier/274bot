@@ -20,8 +20,8 @@ use script::native::request::NativeKind;
 use script::native::seat::{SeatResult, SeatTerminal};
 use script::native::seat_rows::{SeatPageInput, SeatStartArgs};
 use script::native::snapshot_source::{
-    InspectHopInput, ItemRowInput, NativeFactsInput, PuzzleBoardInput, QuestStatusInput,
-    RouteInspectFactsInput, RouteInspectTerminalInput, SnapshotInput, TileInput,
+    InspectHopInput, ItemRowInput, NativeFactsInput, QuestStatusInput, RouteInspectFactsInput,
+    RouteInspectTerminalInput, SnapshotInput, TileInput,
 };
 use script::native::{SettingsBag, WalkCancelReason};
 use script::surface::{LentOutcome, SurfaceRun, SurfaceWake, TickOutcome};
@@ -1786,10 +1786,8 @@ fn native_op_bindings_queue_exact_typed_rows_and_reads() {
                     request_id = 0,
                 }
             )
-            local board = api.puzzle.board()
-            api.puzzle.move(board.items[1].id, board.items[1].slot, board.component_id, board.generation)
             local route = api.route.result()
-            api.log(route.seq, tostring(route.ok), route.ticks, route.hops[1].locName, board.generation)
+            api.log(route.seq, tostring(route.ok), route.ticks, route.hops[1].locName)
         end }
         "#,
     );
@@ -1808,16 +1806,6 @@ fn native_op_bindings_queue_exact_typed_rows_and_reads() {
         to_z: 3234,
         to_level: 0,
         ticks: 12,
-    }];
-    let pieces = [ItemRowInput {
-        name: None,
-        count: 1,
-        id: 2749,
-        ops: &[],
-        noted: false,
-        cert: -1,
-        component_id: 6979,
-        slot: 23,
     }];
     assert_eq!(
         tick_with(
@@ -1838,18 +1826,12 @@ fn native_op_bindings_queue_exact_typed_rows_and_reads() {
                     },
                     ..Default::default()
                 },
-                puzzle_board: Some(PuzzleBoardInput {
-                    component_id: 6979,
-                    size: 25,
-                    items: &pieces,
-                    generation: 9,
-                }),
                 ..Default::default()
             }
         ),
         LentOutcome::Accepted
     );
-    assert_eq!(run.drain_logs(), ["4\ttrue\t42.5\tCaptain Barnaby\t9"]);
+    assert_eq!(run.drain_logs(), ["4\ttrue\t42.5\tCaptain Barnaby"]);
     let batches = run.drain_seat_batches();
     assert_eq!(batches.len(), 1);
     assert_eq!(
@@ -1935,12 +1917,6 @@ fn native_op_bindings_queue_exact_typed_rows_and_reads() {
                 request_id: 0,
                 max_expansions: Some(5000),
             },
-            InteractReq::PuzzleMove {
-                id: 2749,
-                slot: 23,
-                component: 6979,
-                generation: 9,
-            },
             InteractReq::LoopSettled,
         ]
     );
@@ -1958,7 +1934,6 @@ fn native_op_bindings_refuse_unknown_keys_and_bad_types() {
             api.log(pcall(api.route.inspect, { x = 1, y = 2 }, { x = 3, z = 4 }))
             api.log(pcall(api.route.inspect, { x = 1, z = 2 }, { x = 3, z = 4 }, { extra = true }))
             api.log(pcall(api.route.inspect, { x = 1, z = 2 }, { x = 3, z = 4 }, { request_id = 7 }))
-            api.log(pcall(api.puzzle.move, 2749, -1, 6979, 1))
         end }
         "#,
     );
@@ -1973,7 +1948,6 @@ fn native_op_bindings_refuse_unknown_keys_and_bad_types() {
             "api.route.inspect: invalid-settings: unknown from key `y`",
             "api.route.inspect: invalid-settings: unknown options key `extra`",
             "api.route.inspect: request_id must be 0 or nil",
-            "api.puzzle.move: slot must be an integer from 0",
         ],
     );
 }

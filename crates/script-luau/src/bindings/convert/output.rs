@@ -1,7 +1,7 @@
 use mlua::{Lua, Table, Value};
 use script::api_progress::{QuestPathRow, QuestStatusError};
 use script::native::snapshot_source::{
-    InspectHopInput, ItemRowInput, PuzzleBoardInput, QuestStatusInput, RouteInspectTerminalInput,
+    InspectHopInput, QuestStatusInput, RouteInspectTerminalInput,
 };
 
 use super::interact::required_text;
@@ -104,30 +104,5 @@ pub(crate) fn route_result_out(lua: &Lua, latest: RouteInspectTerminalInput<'_>)
     out.raw_set("bank_planned", latest.bank_planned)?;
     out.raw_set("ticks", latest.ticks)?;
     out.raw_set("hops", inspect_hops_table(lua, latest.hops)?)?;
-    Ok(Out::One(Value::Table(out)))
-}
-
-fn puzzle_items_table(lua: &Lua, items: &[ItemRowInput<'_>]) -> mlua::Result<Table> {
-    let out = lua.create_table()?;
-    for (index, item) in items.iter().enumerate() {
-        let row = lua.create_table()?;
-        row.raw_set("id", item.id)?;
-        row.raw_set("slot", item.slot)?;
-        row.raw_set("count", item.count)?;
-        row.raw_set("component_id", item.component_id)?;
-        out.raw_set((index + 1) as i64, row)?;
-    }
-    Ok(out)
-}
-
-pub(crate) fn puzzle_board_out(lua: &Lua, board: Option<PuzzleBoardInput<'_>>) -> Reply {
-    let Some(board) = board else {
-        return Ok(Out::One(Value::Nil));
-    };
-    let out = lua.create_table()?;
-    out.raw_set("component_id", board.component_id)?;
-    out.raw_set("size", board.size)?;
-    out.raw_set("generation", board.generation as f64)?;
-    out.raw_set("items", puzzle_items_table(lua, board.items)?)?;
     Ok(Out::One(Value::Table(out)))
 }

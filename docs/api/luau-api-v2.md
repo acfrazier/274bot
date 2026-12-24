@@ -179,14 +179,12 @@ A team write is applied on the next host frame, so `api.team.state()` and
 | --- | --- | --- |
 | `api.shop.buy(request)` | Await | Buys from a named keeper and returns `{ bought, held, refusal }`. `request` needs `keeper`, `item` and `quantity` (1 or more). `quantity` is a delta: it buys that many more units on top of what the player already holds. The player must already be near the shop. `refusal` is `nil` on a full purchase, else `"coins"`, `"stock"`, `"space"`, or the text of the refusal. |
 
-## Routes and puzzles
+## Routes
 
 | Member | Class | What it does |
 | --- | --- | --- |
 | `api.route.inspect(from, to, options?)` | Request | Queues one route query. A tile is `{ x, z, level }`, and a missing `level` is `0` here (`api.inventory.useOnLoc` defaults a missing `level` to the player's level instead). |
 | `api.route.result()` | Read | The latest route result, or `nil`. |
-| `api.puzzle.move(id, slot, component, generation)` | Request | Queues sliding one piece of the open puzzle board. |
-| `api.puzzle.board()` | Read | The open puzzle board, or `nil`. |
 
 `options` of `api.route.inspect` may hold `allow_teleports`,
 `allow_wilderness`, `allow_bank_fetch`, `max_expansions` and `avoid`. `avoid`
@@ -195,9 +193,6 @@ is a list of at most 16 rectangles `{ minX, maxX, minZ, maxZ, level? }`.
 A route result has `seq`, `generation`, `request_id`, `ok`, `reason`,
 `bank_planned`, `ticks` and `hops`. Each hop has `kind`, `locId`, `locName`,
 `action`, `option`, `ticks`, `from` and `to`.
-
-A puzzle board has `component_id`, `size`, `generation` and `items`. Each item
-has `id`, `slot`, `count` and `component_id`.
 
 ## Sessions
 

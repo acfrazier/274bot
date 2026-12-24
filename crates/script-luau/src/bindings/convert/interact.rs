@@ -13,8 +13,7 @@ use super::settings::{
     LIST_17, STEPS_4, STEPS_5, STEPS_6, STEPS_7, TILE_KEYS,
 };
 use super::values::{
-    integer, nonnegative, nonnegative_u64, optional_u64, refuse, required_bool, Args, Refusal,
-    WalkShape,
+    integer, nonnegative, optional_u64, refuse, required_bool, Args, Refusal, WalkShape,
 };
 
 /// The `FindOptions` flags of the JS v2 walk op and `allowDangerZones`. Omitted flags are false.
@@ -289,15 +288,6 @@ pub(crate) fn withdraw_request(args: &Args) -> Result<InteractReq, Refusal> {
     Ok(InteractReq::Withdraw {
         name: required_text(args.first(), "name")?,
         action: required_text(args.second(), "action")?,
-    })
-}
-
-pub(crate) fn puzzle_move_request(args: &Args) -> Result<InteractReq, Refusal> {
-    Ok(InteractReq::PuzzleMove {
-        id: nonnegative(args.first(), "id")?,
-        slot: nonnegative(args.second(), "slot")?,
-        component: nonnegative(args.third(), "component")?,
-        generation: nonnegative_u64(args.fourth(), "generation")?,
     })
 }
 

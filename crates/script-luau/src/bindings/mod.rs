@@ -432,22 +432,6 @@ pub(crate) static BINDINGS: &[Binding] = &[
         doc: "Read the latest route-inspection result from the lent snapshot, or nil.",
     },
     Binding {
-        path: "puzzle.move",
-        kind: Kind::Request,
-        arity: 4,
-        call: Call::Host(puzzle_move),
-        signature: "(id: number, slot: number, component: number, generation: number) -> ()",
-        doc: "Queue sliding one piece on the open puzzle board under `generation`.",
-    },
-    Binding {
-        path: "puzzle.board",
-        kind: Kind::Read,
-        arity: 0,
-        call: Call::Frame(puzzle_board),
-        signature: "() -> PuzzleBoard?",
-        doc: "Read the open puzzle board from the lent snapshot, or nil.",
-    },
-    Binding {
         path: "combat.fight",
         kind: Kind::Await,
         arity: 1,

@@ -1,5 +1,5 @@
 //! World-scope Luau bindings: bank, interaction, inventory, equipment, dialog,
-//! interface, route, puzzle, combat, gather and quest members. Split from
+//! interface, route, combat, gather and quest members. Split from
 //! [`super::BINDINGS`] so the table's home module stays within the per-file
 //! function budget.
 
@@ -162,15 +162,6 @@ pub(crate) fn route_inspect(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
 
 pub(crate) fn route_result(lua: &Lua, frame: &Frame<'_>, _args: &Args) -> Reply {
     convert::route_result_out(lua, frame.native.route_inspect.latest)
-}
-
-pub(crate) fn puzzle_move(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
-    host.interact(convert::puzzle_move_request(args)?)
-        .map(Out::from)
-}
-
-pub(crate) fn puzzle_board(lua: &Lua, frame: &Frame<'_>, _args: &Args) -> Reply {
-    convert::puzzle_board_out(lua, frame.native.puzzle_board)
 }
 
 pub(crate) fn combat_fight(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {

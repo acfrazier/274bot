@@ -20,7 +20,6 @@ held - - interact.heldByName host.luau-held-puzzle
 inspect-route - - route.inspect host.luau-walk-route
 open-booth - - bank.openBooth host.luau-bank-ops
 open-stand - - bank.openStand host.luau-bank-ops
-puzzle-move - - puzzle.move host.luau-held-puzzle
 set-note-mode - - bank.setNoteMode host.luau-bank-ops
 walk - - walk.to host.luau-walk
 walk-near - - walk.near host.luau-walk-route

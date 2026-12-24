@@ -1,7 +1,7 @@
 use script::native::snapshot_source::{
-    GroundItemInput, InspectHopInput, ItemRowInput, NativeFactsInput, PuzzleBoardInput,
-    QuestStatusInput, ReachViewInput, RouteInspectFactsInput, RouteInspectTerminalInput,
-    SceneEntityInput, SnapshotInput, StatInput, TileInput,
+    GroundItemInput, InspectHopInput, ItemRowInput, NativeFactsInput, QuestStatusInput,
+    ReachViewInput, RouteInspectFactsInput, RouteInspectTerminalInput, SceneEntityInput,
+    SnapshotInput, StatInput, TileInput,
 };
 use script::native::WalkCancelReason;
 use script::team::{MemberState, MemberView, SignalValue, SignalView, TeamSnapshot};
@@ -18,7 +18,6 @@ pub(crate) struct SyntheticWorld {
     locs: Vec<SceneEntityInput<'static>>,
     ground: Vec<GroundItemInput<'static>>,
     quests: Vec<QuestStatusInput<'static>>,
-    puzzle_items: Vec<ItemRowInput<'static>>,
     route_hops: Vec<InspectHopInput<'static>>,
     team: TeamSnapshot,
 }
@@ -35,10 +34,6 @@ impl SyntheticWorld {
             locs: default_locs(),
             ground: default_ground(),
             quests: default_quests(),
-            puzzle_items: vec![
-                item(2749, "Puzzle piece", 1, 0),
-                item(2750, "Puzzle piece", 1, 1),
-            ],
             route_hops: default_route_hops(),
             team: default_team(),
         }
@@ -134,12 +129,6 @@ impl SyntheticWorld {
             inv_ready: true,
             bank_side_ready: true,
             quest_statuses: Some(&self.quests),
-            puzzle_board: Some(PuzzleBoardInput {
-                component_id: 6980,
-                size: 25,
-                items: &self.puzzle_items,
-                generation: 1,
-            }),
             route_inspect: RouteInspectFactsInput {
                 latest: RouteInspectTerminalInput {
                     seq: 1,

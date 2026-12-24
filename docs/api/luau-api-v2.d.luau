@@ -215,7 +215,7 @@ export type BankResult = {
     reason: string?,
 }
 
--- route and puzzle ---------------------------------------------------------
+-- route --------------------------------------------------------------------
 
 export type AvoidRect = { minX: number, maxX: number, minZ: number, maxZ: number, level: number? }
 
@@ -249,15 +249,6 @@ export type RouteInspectResult = {
     bank_planned: boolean,
     ticks: number,
     hops: { RouteHop },
-}
-
-export type PuzzleItem = { id: number, slot: number, count: number, component_id: number }
-
-export type PuzzleBoard = {
-    component_id: number,
-    size: number,
-    generation: number,
-    items: { PuzzleItem },
 }
 
 -- combat -------------------------------------------------------------------
@@ -667,12 +658,6 @@ declare api: {
         inspect: (from: TileInput, to: TileInput, options: InspectRouteOptions?) -> (),
         --- Read the latest route-inspection result from the lent snapshot, or nil. (Read)
         result: () -> RouteInspectResult?,
-    },
-    puzzle: {
-        --- Queue sliding one piece on the open puzzle board under `generation`. (Request)
-        move: (id: number, slot: number, component: number, generation: number) -> (),
-        --- Read the open puzzle board from the lent snapshot, or nil. (Read)
-        board: () -> PuzzleBoard?,
     },
     combat: {
         --- Run one native combat fight and return its typed outcome. (Await)

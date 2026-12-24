@@ -4,7 +4,7 @@
 //! - `host.luau-bank-ops`: `walk-nearest-bank` (`walk.nearestBank`), `open-booth` (`bank.openBooth`),
 //!   `close` (`bank.closeNow`), `open-stand` (`bank.openStand`), `deposit` (`bank.deposit`),
 //!   `set-note-mode` (`bank.setNoteMode`), `withdraw` (`bank.withdraw`), `withdraw-x` (`bank.withdrawX`).
-//! - `host.luau-held-puzzle`: `held` (`interact.heldByName`) and `puzzle-move` (`puzzle.move`).
+//! - `host.luau-held-puzzle`: `held` (`interact.heldByName`) opening a puzzle box.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -945,73 +945,12 @@ fn luau_held_by_name_and_puzzle_move() {
         state.puzzle_component >= 0 && state.puzzle_size == 25 && state.puzzle_slots.len() == 24
     });
 
-    let move_body = r#"
-local board = api.puzzle.board()
-assert(board ~= nil and board.component_id >= 0 and board.size == 25 and board.generation > 0, "expected open 5x5 puzzle board")
-local occupied = {}
-for i = 1, #board.items do
-    occupied[board.items[i].slot] = board.items[i]
-end
-local empty_slot = nil
-for s = 0, 24 do
-    if occupied[s] == nil then
-        empty_slot = s
-        break
-    end
-end
-assert(empty_slot ~= nil, "expected one empty slot")
-local er = math.floor(empty_slot / 5)
-local ec = empty_slot % 5
-local chosen = nil
-for i = 1, #board.items do
-    local item = board.items[i]
-    local r = math.floor(item.slot / 5)
-    local c = item.slot % 5
-    if math.abs(r - er) + math.abs(c - ec) == 1 then
-        chosen = item
-        break
-    end
-end
-assert(chosen ~= nil, "expected an adjacent piece")
-api.log("puzzle_move", chosen.id, chosen.slot, empty_slot, board.component_id, board.generation)
-api.puzzle.move(chosen.id, chosen.slot, board.component_id, board.generation)
-"#;
-    let move_tick = run_luau_step(
-        &play,
-        &account,
-        &fixture,
-        "puzzle-move",
-        move_body,
-        &mut logs,
-    );
-    let moved = logged_fields(&logs, "puzzle_move");
-    let piece_id: i32 = moved[0].parse().unwrap();
-    let from_slot: i32 = moved[1].parse().unwrap();
-    let to_slot: i32 = moved[2].parse().unwrap();
-    let component_id: i32 = moved[3].parse().unwrap();
-    let generation: u64 = moved[4].parse().unwrap();
-
-    // Engine A [opheld5,_trail_puzzle_piece] (trail_puzzle.rs2:328-351) moves the piece into empty_slot.
-    wait_for(&play, &account, &fixture, Duration::from_secs(30), |_| {
-        let state = fixture.lock().unwrap();
-        state.puzzle_slots.get(&to_slot) == Some(&piece_id)
-            && !state.puzzle_slots.contains_key(&from_slot)
-    });
-
     save_receipt(
         "luau-held-puzzle.json",
         &json!({
             "cell": "host.luau-held-puzzle",
             "account": account,
             "held_tick": held_tick,
-            "puzzle_move": {
-                "tick": move_tick,
-                "piece_id": piece_id,
-                "from_slot": from_slot,
-                "to_slot": to_slot,
-                "component_id": component_id,
-                "generation": generation,
-            },
             "content_evidence": {
                 "puzzle_box_obj": "content/scripts/minigames/game_trail/configs/trail.obj:748-762",
                 "puzzle_script": "content/scripts/minigames/game_trail/scripts/trail_puzzle.rs2:1-10,328-351",
